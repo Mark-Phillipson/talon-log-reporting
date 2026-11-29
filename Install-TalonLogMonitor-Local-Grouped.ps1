@@ -67,7 +67,7 @@ function Invoke-LogReport {
         $reader=[IO.StreamReader]::new($stream,[Text.Encoding]::UTF8,$true,4096,$true)
         try {$newText=$reader.ReadToEnd();$newLength=[long]$stream.Position} finally {$reader.Dispose()}
     } finally {$stream.Dispose()}
-    $newLines=@($newText -split "\`r?\`n")
+    $newLines=@($newText -split '\r?\n')
     if($newLines.Count -eq 1 -and $newLines[0] -eq ''){$newLines=@()}
     $priorTail=@()
     if($null -ne $state -and $state.ContextTail){$priorTail=@($state.ContextTail)}
@@ -91,7 +91,7 @@ function Invoke-LogReport {
             $prefix=if($j -eq $i){'>> '}else{'   '}
             $context+=($prefix+[string]$allLines[$j])
         }
-        $contextText=$context -join "\`n"
+        $contextText=$context -join "`n"
         $source='Unclear — no identifying file path in the captured context'
         $sourceDetail='The report cannot identify the responsible component from this excerpt alone.'
         if($contextText -match '(?i)\\talon_my_stuff\\'){
@@ -127,7 +127,7 @@ function Invoke-LogReport {
         $source=[Net.WebUtility]::HtmlEncode([string]$group.Source)
         $sourceDetail=[Net.WebUtility]::HtmlEncode([string]$group.SourceDetail)
         $contextLines=@($group.Context | ForEach-Object {[Net.WebUtility]::HtmlEncode([string]$_)})
-        $contextHtml=$contextLines -join "\`r\`n"
+        $contextHtml=$contextLines -join "`r`n"
         $rows.Add("<tr><td class='count'>$($group.Count)</td><td><strong>$message</strong><div class='source'>$source</div><p class='source-detail'>$sourceDetail</p><details><summary>Show surrounding log lines and traceback</summary><pre>$contextHtml</pre><p class='note'>The error line is marked with &gt;&gt;. Context includes up to 8 preceding and 12 following lines.</p></details></td></tr>")
     }
     if($orderedGroups.Count -eq 0){
@@ -157,7 +157,12 @@ details{margin-top:8px;color:#bbc2cc}summary{cursor:pointer}pre{display:block;wh
 "@
     # Save the report before advancing the saved offset, to avoid losing unread log data.
     Set-Content -LiteralPath $reportPath -Value $html -Encoding UTF8
-    $tailStart=[Math]::Max(0,$allLines.Count-8)`n    $tail=@($allLines[$tailStart..($allLines.Count-1)])`n    [pscustomobject]@{Length=[long]$newLength;LastWriteUtc=(Get-Item -LiteralPath $LogPath).LastWriteTimeUtc.ToString('o');ContextTail=$tail} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $StatePath -Encoding UTF8
+    $tail=@()
+    if($allLines.Count -gt 0){
+        $tailStart=[Math]::Max(0,$allLines.Count-8)
+        $tail=@($allLines[$tailStart..($allLines.Count-1)])
+    }
+    [pscustomobject]@{Length=[long]$newLength;LastWriteUtc=(Get-Item -LiteralPath $LogPath).LastWriteTimeUtc.ToString('o');ContextTail=$tail} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $StatePath -Encoding UTF8
     Get-ChildItem -LiteralPath $ReportRoot -Filter 'Talon-Log-Report-*.html' -File | Where-Object {$_.LastWriteTime -lt (Get-Date).AddDays(-60)} | Remove-Item -Force
     Write-Host "Report saved: $reportPath" -ForegroundColor Green
     $msg=if($totalOccurrences -gt 0){"$totalOccurrences matching error/warning entries across $($orderedGroups.Count) groups. Select the notification to open the report."}else{'No matching errors or warnings in new log entries. Select the notification to open the report.'}
